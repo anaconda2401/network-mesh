@@ -1,0 +1,42 @@
+# Secrets & local environment
+.env
+.env.local
+.env.*.local
+config.json
+
+# Runtime state & temp files
+.network-data/
+.lapis-data/
+smoke_out.txt
+smoke_err.txt
+
+# Compiled binaries & mobile archives
+*.exe
+*.dll
+*.so
+*.dylib
+*.aar
+*.apk
+*.aab
+networkd
+networkd-*
+flutter_app/web/network.wasm
+
+# Flutter / Dart build artifacts
+flutter_app/.dart_tool/
+flutter_app/.flutter-plugins
+flutter_app/.flutter-plugins-dependencies
+flutter_app/build/
+flutter_app/windows/flutter/ephemeral/
+flutter_app/android/.gradle/
+flutter_app/android/local.properties
+flutter_app/android/gradlew
+flutter_app/android/gradlew.bat
+flutter_app/android/gradle/
+
+# IDE & OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+

@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Network Console</title>
+  <style>
+    :root { --bg:#0f172a; --card:#1e293b; --text:#f8fafc; --muted:#94a3b8; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; }
+    body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--text); padding:24px; }
+    h1 { margin:0 0 8px; font-size:1.5rem; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:16px; margin-top:16px; }
+    .card { background:var(--card); border-radius:12px; padding:16px; border:1px solid #334155; }
+    .btn { background:var(--accent); color:#0f172a; border:none; border-radius:8px; padding:8px 14px; font-weight:600; cursor:pointer; }
+    input { background:#0f172a; color:var(--text); border:1px solid #334155; border-radius:8px; padding:8px; width:100%; box-sizing:border-box; margin-bottom:8px; }
+    pre { background:#020617; padding:12px; border-radius:8px; overflow:auto; font-size:0.85rem; }
+    .row { padding:6px 0; border-bottom:1px solid #334155; display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  </style>
+</head>
+<body>
+  <h1>Network Console</h1>
+  <div id="identity" style="color:var(--muted)">Loading local node status...</div>
+  <div id="authBox" class="card" style="display:none; margin-top:12px; border-color:var(--warn);">
+    <b>Authorization Required</b> — Paste the control token printed by <code>networkd</code> (or open the URL with <code>?token=...</code>):
+    <div style="display:flex; gap:8px; margin-top:8px;">
+      <input id="tokenInput" placeholder="Bearer token" style="margin:0;" />
+      <button class="btn" onclick="applyToken()">Unlock</button>
+    </div>
+  </div>
+  <div class="grid">
+    <div class="card">
+      <h3>Peers</h3>
+      <div id="peers">No peers</div>
+      <input id="peerId" placeholder="Peer ID to connect" style="margin-top:8px;" />
+      <button class="btn" onclick="connectPeer()">Connect Peer</button>
+    </div>
+    <div class="card">
+      <h3>Shared Folders</h3>
+      <div id="shares">No shares</div>
+      <input id="shareId" placeholder="Share ID (e.g. docs)" style="margin-top:8px;" />
+      <input id="sharePath" placeholder="Local directory path" />
+      <button class="btn" onclick="addShare()">Register Share</button>
+    </div>
+    <div class="card">
+      <h3>Pairing Invite</h3>
+      <button class="btn" onclick="createInvite()">Generate Invite Token</button>
+      <pre id="inviteOut">Click to generate signed invite</pre>
+    </div>
+    <div class="card">
+      <h3>Remote File Tree Explorer</h3>
+      <input id="remPeerAddr" placeholder="Peer overlay addr (e.g. 100.64.0.2:8443)" />
+      <input id="remShareId" placeholder="Remote Share ID (blank to list shares)" />
+      <input id="remRelPath" placeholder="Relative path (optional)" />
+      <button class="btn" onclick="browseRemote()">Browse Remote</button>
+      <div id="remoteTree" style="margin-top:8px;"></div>
+    </div>
+  </div>
+  <script>
+    let token = new URLSearchParams(location.search).get('token') || localStorage.getItem('network_token') || '';
+    function hdrs() {
+      return { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' };
+    }
+    function applyToken() {
+      token = document.getElementById('tokenInput').value.trim();
+      localStorage.setItem('network_token', token);
+      refresh();
+    }
+    async function refresh() {
+      try {
+        const res = await fetch('/api/v1/status', { headers: hdrs() });
+        if (res.status === 401) {
+          document.getElementById('authBox').style.display = 'block';
+          document.getElementById('identity').textContent = 'Locked (401 Unauthorized) — enter control token below';
+          return;
+        }
+        document.getElementById('authBox').style.display = 'none';
+        const s = await res.json();
+        document.getElementById('identity').textContent =
+          `Node: ${s.node_name || s.local_id} (${s.local_id}) | Overlay IP: ${s.overlay_ip} | Role: ${s.role || 'ADMIN'} | Transport: ${s.active_transport || 'wireguard'}` +
+          (s.dav_url ? ` | WebDAV: ${s.dav_url}` : '') +
+          (s.socks5_addr ? ` | SOCKS5: ${s.socks5_addr}` : '');
+        document.getElementById('peers').innerHTML = (s.sessions || []).map(p =>
+          `<div class="row"><span>${p.peer_id} (${p.overlay_ip})</span><b>${p.state}</b></div>`
+        ).join('') || 'No peers';
+        const shRes = await fetch('/api/v1/shares', { headers: hdrs() });
+        if (shRes.ok) {
+          const sh = await shRes.json();
+          document.getElementById('shares').innerHTML = (sh || []).map(x =>
+            `<div class="row"><b>${x.share_id}</b><span>${x.root}</span></div>`
+          ).join('') || 'No shares';
+        }
+      } catch (e) {
+        document.getElementById('identity').textContent = 'Connection error: ' + e;
+      }
+    }
+    async function connectPeer() {
+      await fetch('/api/v1/peers/connect', { method:'POST', headers:hdrs(), body:JSON.stringify({ peer_id: document.getElementById('peerId').value }) });
+      refresh();
+    }
+    async function addShare() {
+      await fetch('/api/v1/shares', { method:'POST', headers:hdrs(), body:JSON.stringify({ share_id: document.getElementById('shareId').value, root: document.getElementById('sharePath').value }) });
+      refresh();
+    }
+    async function createInvite() {
+      const r = await fetch('/api/v1/pairing/invite', { method:'POST', headers:hdrs(), body:'{}' }).then(x => x.json());
+      document.getElementById('inviteOut').textContent = r.token || r.error;
+    }
+    async function browseRemote() {
+      const peerAddr = encodeURIComponent(document.getElementById('remPeerAddr').value.trim());
+      const shareId = encodeURIComponent(document.getElementById('remShareId').value.trim());
+      const relPath = encodeURIComponent(document.getElementById('remRelPath').value.trim());
+      const res = await fetch(`/api/v1/remote/browse?peer_addr=${peerAddr}&share_id=${shareId}&path=${relPath}`, { headers: hdrs() });
+      const data = await res.json();
+      if (!res.ok) {
+        document.getElementById('remoteTree').textContent = data.error || 'Browse failed';
+        return;
+      }
+      if (!shareId) {
+        document.getElementById('remoteTree').innerHTML = (data || []).map(s =>
+          `<div class="row"><b>${s.share_id}</b><span>${s.name}</span></div>`
+        ).join('') || 'No remote shares';
+        return;
+      }
+      document.getElementById('remoteTree').innerHTML = (data || []).map(e =>
+        `<div class="row"><span>${e.is_dir ? '[DIR]' : '[FILE]'} ${e.name}</span><span>${e.size} B</span></div>`
+      ).join('') || 'Empty directory';
+    }
+    refresh();
+    setInterval(refresh, 4000);
+  </script>
+</body>
+</html>
