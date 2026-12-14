@@ -160,16 +160,18 @@ func (fs *LocalFS) resolveForWrite(shareID, relPath string) (string, error) {
 
 func resolveLexical(root, relPath string, allowRoot bool) (string, error) {
 	if strings.ContainsRune(relPath, 0) || filepath.IsAbs(relPath) ||
-		strings.HasPrefix(relPath, "/") || strings.HasPrefix(relPath, "\\") || filepath.VolumeName(relPath) != "" {
+		strings.HasPrefix(relPath, "/") || strings.HasPrefix(relPath, "\\") ||
+		filepath.VolumeName(relPath) != "" || (len(relPath) >= 2 && relPath[1] == ':') {
 		return "", fmt.Errorf("%w: invalid relative path", domain.ErrAccessDenied)
 	}
-	if relPath == "" || relPath == "." {
+	normalized := strings.ReplaceAll(relPath, "\\", "/")
+	if normalized == "" || normalized == "." {
 		if allowRoot {
 			return root, nil
 		}
 		return "", fmt.Errorf("%w: empty file path", domain.ErrAccessDenied)
 	}
-	candidate := filepath.Join(root, relPath)
+	candidate := filepath.Join(root, filepath.FromSlash(normalized))
 	if !isWithinRoot(root, candidate, allowRoot) {
 		return "", fmt.Errorf("%w: path traversal blocked", domain.ErrAccessDenied)
 	}
