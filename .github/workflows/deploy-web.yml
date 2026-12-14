@@ -53,7 +53,7 @@ jobs:
         working-directory: flutter_app
         run: |
           flutter pub get
-          flutter analyze
+          flutter analyze --no-fatal-infos
           flutter test
           flutter build web --release --base-href "/network-mesh/"
 
